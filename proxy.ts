@@ -81,18 +81,20 @@ export default function proxy(request: NextRequest) {
       rankResponse.cookies.set('NEXT_LOCALE', detectedLocale, { path: '/', maxAge: 60 * 60 * 24 * 365 })
       return rankResponse
     }
-  } else if (request.method === 'GET') {
+  } else if (request.method === 'GET' && host === MAIN_HOST) {
     // SEO dedupe: /rank/* on the main host duplicates the same content served
-    // from the dedicated rank host at the root. Send Googlebot (and anyone
-    // else browsing) to the canonical URL on culture-rank. Only GETs — a
-    // Server Action POST must still reach the real /rank/* route here.
+    // from the dedicated rank host at the root. Send crawlers (and anyone
+    // else browsing) to the canonical URL on culture-rank. Scoped to the real
+    // MAIN_HOST so localhost / preview deploys keep /rank/* working in place.
+    // 302 (not 301) so browsers don't persistently cache the redirect — if we
+    // ever drop culture-rank, we want to be able to roll back cleanly.
     const rest = pathname.slice(`/${detectedLocale}`.length)
     if (rest === '/rank' || rest.startsWith('/rank/')) {
       const clean = rest === '/rank' ? '' : rest.slice('/rank'.length)
       const dest = new URL(`/${detectedLocale}${clean}${search}`, request.url)
       dest.host = RANK_HOSTS[0] ?? 'culture-rank.vercel.app'
       dest.protocol = 'https:'
-      return NextResponse.redirect(dest, 301)
+      return NextResponse.redirect(dest, 302)
     }
   }
 
