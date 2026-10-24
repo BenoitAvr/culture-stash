@@ -79,6 +79,13 @@ export async function generateMetadata({
     title: `${header.topicEmoji} ${isFr ? 'Classer' : 'Rank'} ${header.topicTitle} — ${label}`,
     description,
     openGraph: { title: `${header.topicEmoji} ${header.topicTitle} — ${label}`, description },
+    alternates: {
+      canonical: `/${lang}/${slug}/genre/${genre}`,
+      languages: {
+        fr: `/fr/${slug}/genre/${genre}`,
+        en: `/en/${slug}/genre/${genre}`,
+      },
+    },
   }
 }
 

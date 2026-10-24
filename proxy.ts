@@ -81,6 +81,19 @@ export default function proxy(request: NextRequest) {
       rankResponse.cookies.set('NEXT_LOCALE', detectedLocale, { path: '/', maxAge: 60 * 60 * 24 * 365 })
       return rankResponse
     }
+  } else if (request.method === 'GET') {
+    // SEO dedupe: /rank/* on the main host duplicates the same content served
+    // from the dedicated rank host at the root. Send Googlebot (and anyone
+    // else browsing) to the canonical URL on culture-rank. Only GETs — a
+    // Server Action POST must still reach the real /rank/* route here.
+    const rest = pathname.slice(`/${detectedLocale}`.length)
+    if (rest === '/rank' || rest.startsWith('/rank/')) {
+      const clean = rest === '/rank' ? '' : rest.slice('/rank'.length)
+      const dest = new URL(`/${detectedLocale}${clean}${search}`, request.url)
+      dest.host = RANK_HOSTS[0] ?? 'culture-rank.vercel.app'
+      dest.protocol = 'https:'
+      return NextResponse.redirect(dest, 301)
+    }
   }
 
   const res = NextResponse.next({
