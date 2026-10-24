@@ -28,11 +28,12 @@ function applyRankHostRouting(
   search: string,
 ): NextResponse | null {
   if (rest.startsWith('/rank')) {
-    // Only cloak GET requests. POSTs (Server Actions) must reach the real
-    // /rank/* route, otherwise a 301 turns into a GET and drops form data.
-    if (request.method !== 'GET') return null
-    const clean = rest === '/rank' ? '' : rest.slice('/rank'.length)
-    return NextResponse.redirect(new URL(`/${lang}${clean}${search}`, request.url), 301)
+    // /rank/* is the real app path. We used to 301 it to the clean URL
+    // (/rank/films → /films) but that doubled every internal click, since
+    // all our <Link> hrefs use /rank/*. The canonical meta tag already tells
+    // Google which URL is primary — URL cosmetics aren't worth a round-trip.
+    // Pass through so the real route serves directly.
+    return null
   }
 
   if (rest.startsWith('/auth')) {

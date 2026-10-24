@@ -55,11 +55,15 @@ async function GuestRankEditInner({
     redirect(`/${lang}/rank/${slug}/${encodeURIComponent(session.username)}/edit${suffix}`)
   }
 
-  const topic = await getEditableTopic(slug)
+  // Fire both reads in parallel — topic shape (~1-2k entries) and community
+  // vote data can resolve independently, so there's no reason to serialize.
+  const [topic, community] = await Promise.all([
+    getEditableTopic(slug),
+    getCommunityData(slug, lang),
+  ])
   if (!topic || !topic.rankable) notFound()
 
   const dict = getDictionary(lang)
-  const community = await getCommunityData(slug, lang)
   const scoreById = new Map<string, { tierCount: number; score: number }>()
   if (community) {
     for (const e of community.entries) {
