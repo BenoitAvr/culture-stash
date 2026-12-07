@@ -270,3 +270,13 @@ nav, [data-nav] {
 .prose-note blockquote { border-left: 3px solid var(--border); padding-left: 12px; color: var(--fg-6); margin: 10px 0; font-style: italic; }
 .prose-note a { color: var(--accent); text-decoration: none; }
 .prose-note a:hover { text-decoration: underline; }
+
+/* Pulse flash around the mention slider thumb when the hovered/active tier changes */
+@keyframes mention-thumb-flash {
+  0% { transform: translate(-50%, -50%) scale(0.6); opacity: 0.95; }
+  50% { transform: translate(-50%, -50%) scale(1.6); opacity: 0.55; }
+  100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+}
+.mention-thumb-flash {
+  animation: mention-thumb-flash 0.45s ease-out forwards;
+}

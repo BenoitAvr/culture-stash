@@ -38,6 +38,12 @@ const TIER_COLOR_SOFT: Record<string, { bg: string; fg: string; border: string }
   IN: { bg: '#fef2f2', fg: '#991b1b', border: '#fee2e2' },
   MA: { bg: '#fafafa', fg: '#525252', border: '#e5e5e5' },
 }
+// Pastel palette for the mention slider — matches the softer shade used by
+// the mentions legend/pastilles so the bar, thumb and pill speak the same
+// visual language throughout the page (never the raw bright TIER_COLOR).
+const TIER_COLOR_PASTEL: Record<string, string> = {
+  EX: '#60a5fa', TB: '#4ade80', BO: '#bef264', AB: '#facc15', PA: '#fb923c', IN: '#f87171', MA: '#a8a29e',
+}
 
 const MEDAL: Record<number, { bg: string; fg: string; border: string }> = {
   1: { bg: '#fef3c7', fg: '#b45309', border: '#fcd34d' },
@@ -940,7 +946,7 @@ function TableHeader() {
   )
 }
 
-function EntryRow({ entry, rank, myTier, myRank, myRankFractional, isOpen, onAdd }: {
+function EntryRow({ entry, rank, myTier, myRank, myRankFractional, isOpen, onAdd, onPickTier, onRemove }: {
   entry: Entry
   rank: number
   myTier: string | null
@@ -951,9 +957,60 @@ function EntryRow({ entry, rank, myTier, myRank, myRankFractional, isOpen, onAdd
   myRankFractional: number | null
   isOpen: boolean
   onAdd: () => void
+  // One-click tier set for an un-rated entry. Resolves the add directly when
+  // the target tier is empty; otherwise opens the rank picker on that tier.
+  onPickTier?: (tier: string) => void
+  // Removes the user's rating for this entry entirely. Triggered by the "notch"
+  // sticking up above the slider's left edge.
+  onRemove?: () => void
 }) {
   const [positionsOpen, setPositionsOpen] = useState(false)
   const positionsRef = useRef<HTMLDivElement>(null)
+  // Slider state. The slider is L-shaped: horizontal gradient bar for tier
+  // choice, plus a "Pas noté" pill hanging off perpendicular (below-left)
+  // that you can drag the thumb into. sliderTarget is either a tier slug,
+  // the UNRATED sentinel, or null (no interaction).
+  const UNRATED = '__unrated__'
+  const [sliderTier, setSliderTier] = useState<string | null>(null)
+  const [sliderDragging, setSliderDragging] = useState(false)
+  // Optimistic target: committed tier (or UNRATED) that we display immediately
+  // while the async save propagates back. Cleared when myTier catches up, so
+  // the pastille doesn't flash the old value between release and server ack.
+  const [pendingTarget, setPendingTarget] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pendingTarget) return
+    if (pendingTarget === UNRATED && myTier === null) setPendingTarget(null)
+    else if (pendingTarget === myTier) setPendingTarget(null)
+  }, [myTier, pendingTarget, UNRATED])
+  const sliderTrackRef = useRef<HTMLDivElement>(null)
+  const unratedPillRef = useRef<HTMLDivElement>(null)
+  const targetFromPointer = (cx: number, cy: number, previous?: string | null): string => {
+    const pill = unratedPillRef.current
+    if (pill) {
+      const r = pill.getBoundingClientRect()
+      const pad = 6
+      if (cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad) {
+        return UNRATED
+      }
+    }
+    const el = sliderTrackRef.current
+    if (!el) return 'AB'
+    const rect = el.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(1, (cx - rect.left) / rect.width))
+    // Hystérésis : si on avait déjà un tier, on y reste tant que la souris
+    // n'est pas franchement entrée dans la zone voisine. Supprime la
+    // bascule rapide quand la souris oscille à une frontière de tier.
+    const HYSTERESIS = 0.18
+    const raw = ratio * TIERS.length
+    if (previous && previous !== UNRATED) {
+      const prevIdx = TIERS.indexOf(previous)
+      if (prevIdx >= 0 && raw >= prevIdx - HYSTERESIS && raw < prevIdx + 1 + HYSTERESIS) {
+        return previous
+      }
+    }
+    const idx = Math.min(TIERS.length - 1, Math.max(0, Math.floor(raw)))
+    return TIERS[idx]
+  }
   useEffect(() => {
     if (!positionsOpen) return
     const onPointer = (ev: MouseEvent) => {
@@ -1147,105 +1204,290 @@ function EntryRow({ entry, rank, myTier, myRank, myRankFractional, isOpen, onAdd
           )}
         </div>
 
-        {/* Ma note (cliquable : modifier/ajouter) — accessible aux invités via localStorage */}
-        {(
-          <button
-            onClick={onAdd}
-            title={myTier ? 'Modifier ma note' : 'Noter ce film'}
-            className="col-mynote"
-            style={{
-              position: 'relative',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
-              padding: '4px 6px', minHeight: 32, borderRadius: 7, cursor: 'pointer',
-              background: isOpen ? 'var(--bg-subtle)' : 'transparent',
-              border: `1px solid ${isOpen ? 'var(--fg-3)' : 'transparent'}`,
-              fontFamily: 'inherit',
-            }}
-          >
-            {myTier ? (() => {
-              const myVal = TIER_VALUE[myTier]
-              const commVal = mention !== null ? TIER_VALUE[mention] : null
-              const diff = commVal !== null ? myVal - commVal : 0
-              const agrees = commVal !== null && diff === 0
-
-              return (
-                <>
-                  {agrees ? (
-                    <span
-                      title="Même avis que la communauté"
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', gap: 4,
-                        fontSize: 12, color: 'var(--fg-6)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <span aria-hidden style={{ fontSize: 11, color: 'var(--fg-7)', fontWeight: 600 }}>✓</span>
-                      {TIER_LABEL[myTier]}
-                    </span>
-                  ) : (
-                    <span
-                      title={
-                        commVal === null
-                          ? undefined
-                          : diff > 0
-                            ? `${Math.abs(diff)} tier au-dessus de la communauté`
-                            : `${Math.abs(diff)} tier en-dessous de la communauté`
-                      }
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', gap: 5,
-                        padding: '2px 8px 2px 7px',
-                        borderRadius: 11,
-                        fontSize: 12, fontWeight: 600,
-                        background: TIER_COLOR_SOFT[myTier].bg,
-                        color: TIER_COLOR_SOFT[myTier].fg,
-                        border: `1px solid ${TIER_COLOR_SOFT[myTier].border}`,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: TIER_COLOR[myTier], flexShrink: 0 }} />
-                      {TIER_LABEL[myTier]}
-                      {diff !== 0 && (
-                        <span aria-hidden style={{ fontSize: 11, opacity: 0.75, fontWeight: 700, marginLeft: 1 }}>
-                          {diff > 0 ? '↑' : '↓'}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  {myRank != null && (
-                    <span
-                      title={
-                        myRankFractional != null && Math.abs(myRankFractional - myRank) > 0.001
-                          ? `Rang ${myRank} (officiellement ${myRankFractional.toFixed(1)}, ex-æquo)`
-                          : 'Ma position dans mon classement personnel'
-                      }
-                      style={{ display: 'inline-flex', alignItems: 'baseline', gap: 3, fontSize: 11, color: 'var(--fg-6)', whiteSpace: 'nowrap' }}
-                    >
-                      <span style={{ fontFamily: "'Fraunces', serif", fontWeight: 600 }}>{myRank}<sup style={{ fontSize: 8, fontWeight: 400 }}>e</sup></span>
-                      {myRankFractional != null && Math.abs(myRankFractional - myRank) > 0.001 && (
-                        <span style={{ fontSize: 9, opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>
-                          ⌀{myRankFractional.toFixed(1)}
-                        </span>
-                      )}
-                      <span>chez moi</span>
-                    </span>
-                  )}
-                </>
-              )
-            })() : (
-              <span style={{
-                padding: '3px 9px',
-                borderRadius: 11,
-                color: 'var(--fg-6)',
-                fontSize: 12,
-                fontWeight: 500,
+        {/* Ma note — barre horizontale dégradée (choix du tier) + pastille
+            « Pas noté » qui descend perpendiculairement sous la barre.
+            Le pouce peut quitter la barre pour aller se poser dans la
+            pastille : retire la mention (ou reste l'état "vierge"). */}
+        {(() => {
+          const hoverIsUnrated = sliderTier === UNRATED
+          const hoverTier = !hoverIsUnrated ? sliderTier : null
+          // effectiveMyTier reflète la cible optimiste (ce que l'utilisateur
+          // vient de choisir) avant que le serveur ne renvoie la mise à jour.
+          // Évite le flash de la pastille sur l'ancienne valeur.
+          const effectiveMyTier = pendingTarget === UNRATED
+            ? null
+            : (pendingTarget ?? myTier)
+          const activeTier = hoverTier ?? effectiveMyTier ?? null
+          const activeIdx = activeTier ? TIERS.indexOf(activeTier) : -1
+          const thumbPct = activeIdx >= 0 ? ((activeIdx + 0.5) / TIERS.length) * 100 : 0
+          const activeColor = activeTier ? TIER_COLOR_PASTEL[activeTier] : null
+          const activeAccent = activeTier ? TIER_COLOR_SOFT[activeTier].fg : null
+          const gradientStops = TIERS
+            .map((t, i) => `${TIER_COLOR_PASTEL[t]} ${(((i + 0.5) / TIERS.length) * 100).toFixed(2)}%`)
+            .join(', ')
+          const isRated = effectiveMyTier != null
+          // Le pouce vit dans la pastille si on hover la pastille OU si on est
+          // non noté et sans hover de tier. Sinon il vit sur la barre.
+          const thumbInPill = hoverIsUnrated || (!hoverTier && !isRated)
+          const pillTier = hoverTier ?? effectiveMyTier
+          const pillSoft = pillTier ? TIER_COLOR_SOFT[pillTier] : null
+          const commitTarget = (target: string) => {
+            if (target === UNRATED) {
+              if (!isRated) return
+              setPendingTarget(UNRATED)
+              onRemove?.()
+              return
+            }
+            if (isRated && target === effectiveMyTier) return
+            setPendingTarget(target)
+            onPickTier?.(target)
+          }
+          return (
+            <div
+              className="col-mynote rank-mention-picker"
+              role="group"
+              aria-label={isRated ? `Modifier ma note de ${displayTitle}` : `Noter ${displayTitle}`}
+              onClick={ev => ev.stopPropagation()}
+              style={{
+                display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4,
+                padding: '4px 2px', minWidth: 0,
+                borderRadius: 7,
                 background: isOpen ? 'var(--bg-subtle)' : 'transparent',
-                border: isOpen ? '1px solid var(--fg-7)' : '1px solid transparent',
-              }}>
-                {isOpen ? '×' : '+ noter'}
-              </span>
-            )}
-          </button>
-        )}
+                border: `1px solid ${isOpen ? 'var(--fg-3)' : 'transparent'}`,
+              }}
+            >
+              {/* Pastille du tier noté (style communauté) — n'apparaît que si noté.
+                  Si non noté, l'info d'état se lit sur la pastille « Pas noté » qui
+                  vit sous la barre. */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 20 }}>
+                {pillTier && pillSoft ? (
+                  <button
+                    type="button"
+                    onClick={ev => { ev.stopPropagation(); if (isRated && !hoverTier) onAdd() }}
+                    title={isRated && !hoverTier ? 'Modifier le rang précis dans ma liste' : undefined}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 5,
+                      padding: '2px 8px 2px 7px',
+                      borderRadius: 11,
+                      fontSize: 12, fontWeight: 600,
+                      background: pillSoft.bg,
+                      color: pillSoft.fg,
+                      border: `1px solid ${pillSoft.border}`,
+                      whiteSpace: 'nowrap',
+                      cursor: isRated && !hoverTier ? 'pointer' : 'default',
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <span aria-hidden style={{ width: 6, height: 6, borderRadius: '50%', background: TIER_COLOR[pillTier], flexShrink: 0 }} />
+                    {hoverTier ? TIER_LABEL[hoverTier] : <><span style={{ opacity: 0.7, marginRight: 2 }}>✓</span>{TIER_LABEL[pillTier]}</>}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 11, color: 'var(--fg-7)', fontStyle: 'italic', opacity: 0.6 }}>
+                    {hoverIsUnrated ? 'retirer' : (hoverTier ? `noter ${TIER_LABEL[hoverTier]}` : 'glisser pour noter')}
+                  </span>
+                )}
+              </div>
+
+              {/* Zone active : barre + pastille « Pas noté » perpendiculaire.
+                  Un seul gestionnaire de pointer couvre les deux : le pouce
+                  snappe à la zone (tier OU unrated) sous le curseur. */}
+              <div
+                role="slider"
+                tabIndex={0}
+                aria-label={isRated ? `Modifier ma note de ${displayTitle}` : `Noter ${displayTitle}`}
+                aria-valuemin={isRated ? 1 : 0}
+                aria-valuemax={TIERS.length}
+                aria-valuenow={hoverIsUnrated ? 0 : (activeIdx >= 0 ? activeIdx + 1 : undefined)}
+                aria-valuetext={hoverIsUnrated ? 'Pas noté' : (activeTier ? TIER_LABEL[activeTier] : undefined)}
+                onPointerDown={ev => {
+                  ev.stopPropagation()
+                  ev.preventDefault()
+                  ;(ev.currentTarget as Element).setPointerCapture(ev.pointerId)
+                  setSliderDragging(true)
+                  setSliderTier(targetFromPointer(ev.clientX, ev.clientY, sliderTier))
+                }}
+                onPointerMove={ev => {
+                  const next = targetFromPointer(ev.clientX, ev.clientY, sliderTier)
+                  if (!sliderDragging) {
+                    if (sliderTier !== next) setSliderTier(next)
+                    return
+                  }
+                  if (sliderTier !== next) setSliderTier(next)
+                }}
+                onPointerUp={ev => {
+                  if (!sliderDragging) return
+                  ev.stopPropagation()
+                  try { (ev.currentTarget as Element).releasePointerCapture(ev.pointerId) } catch {}
+                  const target = targetFromPointer(ev.clientX, ev.clientY, sliderTier)
+                  setSliderDragging(false)
+                  setSliderTier(null)
+                  commitTarget(target)
+                }}
+                onPointerCancel={() => { setSliderDragging(false); setSliderTier(null) }}
+                onPointerLeave={() => { if (!sliderDragging) setSliderTier(null) }}
+                onPointerEnter={ev => { if (!sliderDragging) setSliderTier(targetFromPointer(ev.clientX, ev.clientY, null)) }}
+                onKeyDown={ev => {
+                  if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+                    ev.preventDefault()
+                    const base = activeIdx >= 0 ? activeIdx : 3
+                    const next = Math.max(0, Math.min(TIERS.length - 1, base + (ev.key === 'ArrowRight' ? 1 : -1)))
+                    setSliderTier(TIERS[next])
+                  } else if (ev.key === 'ArrowDown' && isRated) {
+                    ev.preventDefault()
+                    setSliderTier(UNRATED)
+                  } else if (ev.key === 'ArrowUp' && hoverIsUnrated) {
+                    ev.preventDefault()
+                    setSliderTier(effectiveMyTier ?? 'AB')
+                  } else if (ev.key === 'Enter' || ev.key === ' ') {
+                    if (hoverIsUnrated) {
+                      ev.preventDefault()
+                      setSliderTier(null); setSliderDragging(false)
+                      commitTarget(UNRATED)
+                    } else if (activeTier) {
+                      ev.preventDefault()
+                      setSliderTier(null); setSliderDragging(false)
+                      commitTarget(activeTier)
+                    }
+                  }
+                }}
+                style={{
+                  position: 'relative',
+                  display: 'flex', flexDirection: 'column',
+                  touchAction: 'none', userSelect: 'none',
+                  outline: 'none',
+                  paddingBottom: 18,
+                }}
+              >
+                {/* Repère de direction — toujours visible pour que la lecture
+                    de gauche (excellent) à droite (mauvais) reste évidente. */}
+                <div
+                  aria-hidden
+                  style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    marginBottom: 2, height: 7,
+                    fontSize: 6.5, letterSpacing: 0.2,
+                    fontWeight: 500, lineHeight: 1, fontStyle: 'italic',
+                  }}
+                >
+                  <span style={{ color: TIER_COLOR_SOFT.EX.fg, opacity: 0.55 }}>excellent</span>
+                  <span style={{ color: TIER_COLOR_SOFT.MA.fg, opacity: 0.55 }}>mauvais</span>
+                </div>
+                {/* Barre horizontale dégradée */}
+                <div
+                  ref={sliderTrackRef}
+                  style={{
+                    position: 'relative',
+                    height: 5,
+                    borderRadius: 3,
+                    background: `linear-gradient(90deg, ${gradientStops})`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {!thumbInPill && activeTier && (
+                    <>
+                      {/* Halo flash : remonte à chaque changement de activeTier
+                          grâce à la key, rejoue l'animation CSS mention-thumb-flash
+                          pour donner un retour visuel net sur le changement. */}
+                      <div
+                        key={`flash-${activeTier}`}
+                        aria-hidden
+                        className="mention-thumb-flash"
+                        style={{
+                          position: 'absolute',
+                          top: '50%', left: `${thumbPct}%`,
+                          width: 18, height: 18,
+                          borderRadius: '50%',
+                          background: activeColor!,
+                          pointerEvents: 'none',
+                          zIndex: 0,
+                        }}
+                      />
+                      <div
+                        aria-hidden
+                        style={{
+                          position: 'absolute',
+                          top: '50%', left: `${thumbPct}%`,
+                          width: sliderDragging ? 16 : (hoverTier ? 15 : 13),
+                          height: sliderDragging ? 16 : (hoverTier ? 15 : 13),
+                          transform: 'translate(-50%, -50%)',
+                          borderRadius: '50%',
+                          background: activeColor!,
+                          border: `2px solid ${activeAccent ?? activeColor}`,
+                          boxShadow: sliderDragging
+                            ? `0 2px 6px rgba(0,0,0,0.28), 0 0 0 3px ${activeColor}55`
+                            : `0 1px 3px rgba(0,0,0,0.22), 0 0 0 1.5px #fff`,
+                          transition: 'left .12s cubic-bezier(.3,1.5,.5,1), width .1s, height .1s, box-shadow .12s',
+                          pointerEvents: 'none',
+                          zIndex: 1,
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
+
+                {/* Connecteur vertical + pastille « Pas noté » descendant
+                    perpendiculairement de l'extrémité gauche de la barre. */}
+                <div style={{ position: 'absolute', top: 15, left: '50%', transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div
+                    aria-hidden
+                    style={{ width: 2, height: 3, background: hoverIsUnrated ? '#ef4444' : 'var(--border)' }}
+                  />
+                  <div
+                    ref={unratedPillRef}
+                    aria-label={isRated ? 'Retirer de ma liste' : 'Pas noté'}
+                    title={isRated ? 'Glisser le pouce ici pour retirer' : 'Pas encore noté'}
+                    style={{
+                      position: 'relative',
+                      width: 14, height: 14,
+                      borderRadius: '50%',
+                      background: hoverIsUnrated ? '#fee2e2' : 'var(--bg-subtle)',
+                      border: `1px solid ${hoverIsUnrated ? '#ef4444' : 'var(--border)'}`,
+                      cursor: 'pointer',
+                      transition: 'background .1s, border-color .1s',
+                    }}
+                  >
+                    {thumbInPill && (
+                      <div
+                        aria-hidden
+                        style={{
+                          position: 'absolute',
+                          top: '50%', left: '50%',
+                          width: sliderDragging ? 11 : 9, height: sliderDragging ? 11 : 9,
+                          transform: 'translate(-50%, -50%)',
+                          borderRadius: '50%',
+                          background: '#fff',
+                          border: `2px solid ${hoverIsUnrated ? '#ef4444' : 'var(--fg-6)'}`,
+                          boxShadow: sliderDragging ? '0 2px 4px rgba(0,0,0,0.2)' : '0 1px 2px rgba(0,0,0,0.15)',
+                          transition: 'width .1s, height .1s, border-color .1s',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Caption (rang perso ou prévisualisation) */}
+              <div style={{ fontSize: 10.5, color: 'var(--fg-6)', minHeight: 13, lineHeight: 1.2, marginTop: 2 }}>
+                {hoverIsUnrated ? (
+                  <span style={{ fontStyle: 'italic', color: '#ef4444' }}>relâcher pour retirer</span>
+                ) : hoverTier ? (
+                  <span style={{ fontStyle: 'italic' }}>
+                    {isRated && hoverTier === effectiveMyTier ? 'déjà noté ici' : (isRated ? `déplacer vers ${TIER_LABEL[hoverTier]}` : `noter ${TIER_LABEL[hoverTier]}`)}
+                  </span>
+                ) : isRated && myRank != null ? (
+                  <span>
+                    <span style={{ fontFamily: "'Fraunces', serif", fontWeight: 600 }}>{myRank}<sup style={{ fontSize: 7, fontWeight: 400 }}>e</sup></span>
+                    {myRankFractional != null && Math.abs(myRankFractional - myRank) > 0.001 && (
+                      <span style={{ fontSize: 9, opacity: 0.75, marginLeft: 2 }}>⌀{myRankFractional.toFixed(1)}</span>
+                    )}
+                    <span style={{ marginLeft: 3 }}>chez moi</span>
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )
+        })()}
       </div>
     </div>
   )
@@ -1457,6 +1699,21 @@ function UserAwareEntryList({
     return map
   })()
 
+  // One-click add: no position prompt. The new mention lands ex-æquo with the
+  // tier's first rank group so the user doesn't have to differentiate unless
+  // they really want to — fine-grained ranking is still available through the
+  // full editor.
+  function onPickTier(entryId: string, tier: string) {
+    const prevItems = myTierList?.items ?? []
+    const inTier = prevItems.filter(i => i.tier === tier && i.entryId !== entryId)
+    if (inTier.length === 0) {
+      void handleQuickAdd(entryId, tier, { kind: 'insert', beforeRank: null })
+      return
+    }
+    const firstRank = Math.min(...inTier.map(i => i.position ?? 1))
+    void handleQuickAdd(entryId, tier, { kind: 'join', rank: firstRank })
+  }
+
   return (
     <div className="rank-table">
       <TableHeader />
@@ -1473,6 +1730,8 @@ function UserAwareEntryList({
             myRankFractional={myR?.globalFracRank ?? null}
             isOpen={quickAddId === entry.id}
             onAdd={() => setQuickAddId(quickAddId === entry.id ? null : entry.id)}
+            onPickTier={tier => onPickTier(entry.id, tier)}
+            onRemove={() => handleRemove(entry.id)}
           />
           {quickAddId === entry.id && (
             <QuickAddPanel
