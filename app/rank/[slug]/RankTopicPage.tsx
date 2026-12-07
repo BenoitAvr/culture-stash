@@ -27,15 +27,16 @@ const TIER_LABEL: Record<string, string> = {
 // TB darker green / BO brighter lime so the two greens read as distinct
 // in the per-row distribution bar where they're adjacent stops.
 // Progression bleu → 3 verts (foncé / moyen / clair) → jaune → orange → rouge,
-// alignée sur la légende d'échelle des mentions montrée au user.
+// alignée sur la légende d'échelle des mentions. Les 3 verts sautent 2 crans
+// Tailwind entre eux (600 / 400 / 200) pour rester bien distincts à l'œil.
 const TIER_COLOR: Record<string, string> = {
-  EX: '#3b82f6', TB: '#15803d', BO: '#16a34a', AB: '#4ade80', PA: '#eab308', IN: '#f97316', MA: '#dc2626',
+  EX: '#3b82f6', TB: '#16a34a', BO: '#4ade80', AB: '#a7f3d0', PA: '#eab308', IN: '#f97316', MA: '#dc2626',
 }
 const TIER_COLOR_SOFT: Record<string, { bg: string; fg: string; border: string }> = {
   EX: { bg: '#eff6ff', fg: '#1e40af', border: '#dbeafe' },
-  TB: { bg: '#bbf7d0', fg: '#14532d', border: '#86efac' },
-  BO: { bg: '#dcfce7', fg: '#166534', border: '#bbf7d0' },
-  AB: { bg: '#f0fdf4', fg: '#15803d', border: '#dcfce7' },
+  TB: { bg: '#bbf7d0', fg: '#14532d', border: '#4ade80' },
+  BO: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
+  AB: { bg: '#ecfdf5', fg: '#047857', border: '#a7f3d0' },
   PA: { bg: '#fef9c3', fg: '#854d0e', border: '#fef08a' },
   IN: { bg: '#ffedd5', fg: '#9a3412', border: '#fed7aa' },
   MA: { bg: '#fee2e2', fg: '#991b1b', border: '#fecaca' },
@@ -44,7 +45,7 @@ const TIER_COLOR_SOFT: Record<string, { bg: string; fg: string; border: string }
 // the mentions legend/pastilles so the bar, thumb and pill speak the same
 // visual language throughout the page (never the raw bright TIER_COLOR).
 const TIER_COLOR_PASTEL: Record<string, string> = {
-  EX: '#60a5fa', TB: '#15803d', BO: '#22c55e', AB: '#86efac', PA: '#facc15', IN: '#fb923c', MA: '#ef4444',
+  EX: '#60a5fa', TB: '#16a34a', BO: '#4ade80', AB: '#a7f3d0', PA: '#facc15', IN: '#fb923c', MA: '#ef4444',
 }
 
 const MEDAL: Record<number, { bg: string; fg: string; border: string }> = {
