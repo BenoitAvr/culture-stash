@@ -26,23 +26,25 @@ const TIER_LABEL: Record<string, string> = {
 }
 // TB darker green / BO brighter lime so the two greens read as distinct
 // in the per-row distribution bar where they're adjacent stops.
+// Progression bleu → 3 verts (foncé / moyen / clair) → jaune → orange → rouge,
+// alignée sur la légende d'échelle des mentions montrée au user.
 const TIER_COLOR: Record<string, string> = {
-  EX: '#3b82f6', TB: '#16a34a', BO: '#a3e635', AB: '#eab308', PA: '#f97316', IN: '#ef4444', MA: '#737373',
+  EX: '#3b82f6', TB: '#15803d', BO: '#16a34a', AB: '#4ade80', PA: '#eab308', IN: '#f97316', MA: '#dc2626',
 }
 const TIER_COLOR_SOFT: Record<string, { bg: string; fg: string; border: string }> = {
   EX: { bg: '#eff6ff', fg: '#1e40af', border: '#dbeafe' },
-  TB: { bg: '#f0fdf4', fg: '#166534', border: '#dcfce7' },
-  BO: { bg: '#f7fee7', fg: '#4d7c0f', border: '#ecfccb' },
-  AB: { bg: '#fefce8', fg: '#854d0e', border: '#fef9c3' },
-  PA: { bg: '#fff7ed', fg: '#9a3412', border: '#ffedd5' },
-  IN: { bg: '#fef2f2', fg: '#991b1b', border: '#fee2e2' },
-  MA: { bg: '#fafafa', fg: '#525252', border: '#e5e5e5' },
+  TB: { bg: '#bbf7d0', fg: '#14532d', border: '#86efac' },
+  BO: { bg: '#dcfce7', fg: '#166534', border: '#bbf7d0' },
+  AB: { bg: '#f0fdf4', fg: '#15803d', border: '#dcfce7' },
+  PA: { bg: '#fef9c3', fg: '#854d0e', border: '#fef08a' },
+  IN: { bg: '#ffedd5', fg: '#9a3412', border: '#fed7aa' },
+  MA: { bg: '#fee2e2', fg: '#991b1b', border: '#fecaca' },
 }
 // Pastel palette for the mention slider — matches the softer shade used by
 // the mentions legend/pastilles so the bar, thumb and pill speak the same
 // visual language throughout the page (never the raw bright TIER_COLOR).
 const TIER_COLOR_PASTEL: Record<string, string> = {
-  EX: '#60a5fa', TB: '#4ade80', BO: '#bef264', AB: '#facc15', PA: '#fb923c', IN: '#f87171', MA: '#a8a29e',
+  EX: '#60a5fa', TB: '#15803d', BO: '#22c55e', AB: '#86efac', PA: '#facc15', IN: '#fb923c', MA: '#ef4444',
 }
 
 const MEDAL: Record<number, { bg: string; fg: string; border: string }> = {
